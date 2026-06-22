@@ -16,6 +16,8 @@ from reportlab.platypus import (
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 
+import re
+
 # ─── Font (proven single-font pattern) ───
 for fp in [r'C:\Windows\Fonts\msyh.ttc', r'C:\Windows\Fonts\simsun.ttc',
            r'C:\Windows\Fonts\simhei.ttf']:
@@ -47,8 +49,10 @@ def _style(name, **kw):
 def _p(text, style=None):
     if style is None:
         style = body_style
+    # Escape XML special chars (but not <b> tags we're about to add)
     text = text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-    text = text.replace('**', '<b>').replace('**', '</b>')  # simplified bold
+    # Bold: **text** → <b>text</b>
+    text = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', text)
     return Paragraph(text, style)
 
 

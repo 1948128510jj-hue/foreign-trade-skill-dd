@@ -190,7 +190,7 @@ Examples:
         else:
             desktop = os.path.join(os.path.expanduser("~"), "Desktop")
             safe_name = company.replace("/", "-").replace("\\", "-").replace(":", "-")[:80]
-            pdf_path = os.path.join(desktop, f"{safe_name}_背调报告.pdf")
+            pdf_path = os.path.join(desktop, f"{safe_name}_BG_Report.pdf")
 
         generate_report(company, country_full, industry, search_data, scrape_data, score_data, pdf_path)
         print(f"Report saved: {pdf_path}")
