@@ -1,201 +1,152 @@
 #!/usr/bin/env python3
-"""bg_check.py  Foreign Trade Prospect Background Check CLI
+"""bg_check.py v0.2 — Foreign Trade Prospect Background Check CLI
 
 Usage:
     python bg_check.py "Company Name" COUNTRY [OPTIONS]
 
-Arguments:
-    company_name    Company name to research (quote if multi-word)
-    country         Country code: TR=Turkey, US=USA, DE=Germany, CN=China
-
-Options:
-    --industry, -i  Industry: dental, bjd, designer_toys, manufacturing [default: auto-detect]
-    --report, -r    Output PDF report path [default: Desktop/<Company>_背调报告.pdf]
-    --json          Output JSON to stdout instead of PDF
-    --verbose, -v   Show detailed progress
-    --timeout       Search timeout per query in seconds [default: 15]
+New in v0.2: Red flag detection, buying signals, domain verification,
+risk tier assessment, payment recommendations.
 
 Examples:
-    python bg_check.py "VOGUE DENTAL LAB" TR -i dental
+    python bg_check.py "VOGUE DENTAL LAB" TR -i dental --email info@voguedental.com
     python bg_check.py "ABC Studio" US -i bjd --json
-    python bg_check.py "XYZ Toys" US --verbose
+    python bg_check.py "XYZ Toys" US -i designer_toys -v --extra-founded 2020
 """
 
-import sys
-import os
-import json
-import argparse
-import time
-
-# Add parent to path for direct script execution
+import sys, os, json, argparse, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from bg_core import (
-    ProspectSearcher,
-    scrape_website,
-    scrape_linkedin_company,
-    check_instagram,
-    ProspectScorer,
-    generate_report,
+    ProspectSearcher, scrape_website, scrape_linkedin_company, check_instagram,
+    ProspectScorer, generate_report, RedFlagChecker, SignalDetector,
+    ProspectVerifier,
 )
 
-# Country mapping
 COUNTRIES = {
-    "TR": "Turkey",
-    "US": "USA",
-    "DE": "Germany",
-    "FR": "France",
-    "UK": "United Kingdom",
-    "IT": "Italy",
-    "ES": "Spain",
-    "CN": "China",
-    "JP": "Japan",
-    "KR": "South Korea",
-    "BR": "Brazil",
-    "AE": "UAE",
+    "TR": "Turkey", "US": "USA", "DE": "Germany", "FR": "France",
+    "UK": "United Kingdom", "IT": "Italy", "ES": "Spain", "CN": "China",
+    "JP": "Japan", "KR": "South Korea", "BR": "Brazil", "AE": "UAE",
 }
-
 INDUSTRIES = ["dental", "bjd", "designer_toys", "manufacturing", "general"]
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Foreign Trade Prospect Background Check / 外贸客户背调工具",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Examples:
-  python bg_check.py "VOGUE DENTAL LAB" TR -i dental
-  python bg_check.py "ABC Studio" US -i bjd --json
-  python bg_check.py "XYZ Mecha" US --verbose
-        """,
+        description="Foreign Trade Prospect Background Check v0.2 / 外贸客户背调工具",
+        epilog="github.com/1948128510jj-hue/foreign-trade-skill-dd",
     )
-    parser.add_argument("company", help="Company name to research / 公司名")
-    parser.add_argument("country", help="Country code (TR/US/DE/...)/ 国家代码")
-    parser.add_argument("-i", "--industry", choices=INDUSTRIES, default="general",
-                        help="Industry / 行业 [default: general]")
-    parser.add_argument("-r", "--report", help="Output PDF path / 输出PDF路径")
-    parser.add_argument("--json", action="store_true", help="Output JSON to stdout")
-    parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
-    parser.add_argument("--timeout", type=int, default=15, help="Search timeout (sec)")
-    parser.add_argument("--extra-title", help="Manual: job title / 手动指定职位")
-    parser.add_argument("--extra-founded", help="Manual: founded year / 手动指定成立年份")
-    parser.add_argument("--extra-size", help="Manual: company size / 手动指定公司规模")
-    parser.add_argument("--extra-printer", choices=["yes", "no", "unknown"],
-                        default="unknown", help="Manual: has 3D printer / 手动指定是否有3D打印机")
+    parser.add_argument("company", help="Company name / 公司名")
+    parser.add_argument("country", help="Country code / 国家代码 (TR/US/DE/...)")
+    parser.add_argument("-i", "--industry", choices=INDUSTRIES, default="general")
+    parser.add_argument("-r", "--report", help="Output PDF path")
+    parser.add_argument("--json", action="store_true", help="JSON output")
+    parser.add_argument("-v", "--verbose", action="store_true")
+    parser.add_argument("--timeout", type=int, default=15)
+    parser.add_argument("--email", help="Contact email for verification")
+    parser.add_argument("--website", help="Company website URL")
+    parser.add_argument("--extra-title", help="Manual: job title")
+    parser.add_argument("--extra-founded", help="Manual: founded year")
+    parser.add_argument("--extra-size", help="Manual: company size")
+    parser.add_argument("--extra-printer", choices=["yes", "no", "unknown"], default="unknown")
 
     args = parser.parse_args()
-
     company = args.company
-    country_code = args.country.upper()
-    country_full = COUNTRIES.get(country_code, args.country)
+    country_full = COUNTRIES.get(args.country.upper(), args.country)
     industry = args.industry
 
     if args.verbose:
         print(f"Researching: {company}")
-        print(f"   Country: {country_full} ({country_code})")
-        print(f"   Industry: {industry}")
-        print()
+        print(f"  Country: {country_full} | Industry: {industry}")
+        if args.email: print(f"  Email: {args.email}")
+        if args.website: print(f"  Website: {args.website}")
 
-    #  Phase 1: Multi-source Search 
-    if args.verbose:
-        print("[1/4] Searching web, LinkedIn, social media...")
+    # Phase 1: Search
+    if args.verbose: print("[1/5] Searching web...")
     t0 = time.time()
     searcher = ProspectSearcher(company, country_full, industry)
     search_data = searcher.run_all()
 
-    summary = search_data.get("summary", {})
-    if args.verbose:
-        print(f"   Website: {'YES' if summary.get('found_website') else 'NO'}")
-        print(f"   LinkedIn: {'YES' if summary.get('found_linkedin') else 'NO'}")
-        print(f"   Instagram: {'YES' if summary.get('found_instagram') else 'NO'}")
-        print(f"   3D Printer mention: {'YES' if summary.get('has_3d_printer_mention') else 'NO'}")
-
-    #  Phase 2: Deep Scrape 
-    if args.verbose:
-        print("[2/4] Scraping website and social profiles...")
+    # Phase 2: Scrape
+    if args.verbose: print("[2/5] Scraping website & social...")
     scrape_data = {}
+    website_url = args.website
+    if not website_url:
+        urls = search_data.get("summary", {}).get("possible_website_urls", [])
+        if urls: website_url = urls[0]
+    if website_url:
+        scrape_data["website"] = scrape_website(website_url)
+    li_urls = search_data.get("summary", {}).get("possible_linkedin_urls", [])
+    if li_urls:
+        scrape_data["linkedin"] = scrape_linkedin_company(li_urls[0])
+    ig_urls = search_data.get("summary", {}).get("possible_instagram_urls", [])
+    if ig_urls:
+        scrape_data["instagram"] = check_instagram(ig_urls[0])
 
-    # Try to scrape website
-    if summary.get("possible_website_urls"):
-        url = summary["possible_website_urls"][0]
-        if args.verbose:
-            print(f"   Scraping: {url}")
-        scrape_data["website"] = scrape_website(url)
-    else:
-        scrape_data["website"] = {"error": "No website found"}
+    # Phase 3: Verify (NEW)
+    if args.verbose: print("[3/5] Verifying identity...")
+    verifier = ProspectVerifier(company, country_full,
+                                website_url=website_url,
+                                email=args.email)
+    verify_data = verifier.run_all()
 
-    # Try LinkedIn
-    if summary.get("possible_linkedin_urls"):
-        li_url = summary["possible_linkedin_urls"][0]
-        if args.verbose:
-            print(f"   Scraping LinkedIn: {li_url}")
-        scrape_data["linkedin"] = scrape_linkedin_company(li_url)
+    # Phase 4: Signals & Red Flags (NEW)
+    if args.verbose: print("[4/5] Detecting signals & red flags...")
+    sig_detector = SignalDetector(search_data, scrape_data)
+    signal_data = sig_detector.detect_all()
+    rf_checker = RedFlagChecker(search_data, scrape_data, verify_data)
+    redflag_data = rf_checker.check_all()
 
-    # Try Instagram
-    if summary.get("possible_instagram_urls"):
-        ig = summary["possible_instagram_urls"][0]
-        if args.verbose:
-            print(f"   Checking Instagram: {ig}")
-        scrape_data["instagram"] = check_instagram(ig)
-
-    #  Phase 3: Scoring 
-    if args.verbose:
-        print("[3/4] Scoring prospect...")
+    # Phase 5: Score & Report
+    if args.verbose: print("[5/5] Scoring & generating report...")
     extra_info = {
-        "industry": industry,
-        "title": args.extra_title or "",
-        "founded": args.extra_founded or "",
-        "company_size": args.extra_size or "",
+        "industry": industry, "title": args.extra_title or "",
+        "founded": args.extra_founded or "", "company_size": args.extra_size or "",
         "has_3d_printer": True if args.extra_printer == "yes" else (
-            False if args.extra_printer == "no" else None
-        ),
+            False if args.extra_printer == "no" else None),
     }
-    scorer = ProspectScorer(search_data, scrape_data, extra_info)
+    scorer = ProspectScorer(search_data, scrape_data, extra_info, redflag_data, signal_data, verify_data)
     score_data = scorer.evaluate()
 
-    if args.verbose:
-        print(f"   Grade: {score_data['grade']} ({score_data['total_score']}/100)")
-
-    #  Phase 4: Output 
-    t1 = time.time()
-    if args.verbose:
-        print(f"[4/4] Generating output... ({t1-t0:.1f}s total)")
+    elapsed = time.time() - t0
 
     if args.json:
-        # JSON output
         output = {
-            "company": company,
-            "country": country_full,
-            "industry": industry,
-            "grade": score_data["grade"],
-            "score": score_data["total_score"],
+            "company": company, "country": country_full, "industry": industry,
+            "grade": score_data["grade"], "total_score": score_data["total_score"],
+            "risk_tier": score_data["risk_tier"],
             "dimensions": score_data["dimension_scores"],
             "insights": score_data["insights"],
+            "warnings": score_data["warnings"],
             "recommendation": score_data["recommendation"],
-            "search_summary": summary,
-            "scrape_data": {
-                "website_equipment": scrape_data.get("website", {}).get("equipment_mentions", []),
-                "website_services": scrape_data.get("website", {}).get("services", []),
-                "instagram": {
-                    "found": scrape_data.get("instagram", {}).get("found"),
-                    "followers": scrape_data.get("instagram", {}).get("follower_count"),
-                },
-            },
+            "payment": score_data["payment_recommendation"],
+            "sample_policy": score_data["sample_policy"],
+            "red_flags": {"count": redflag_data.get("total_weight", 0),
+                         "risk_level": redflag_data.get("risk_level", "low"),
+                         "flags": [{"id": f["id"], "severity": f["severity"],
+                                    "label": f["label_en"]} for f in redflag_data.get("flags", [])]},
+            "buying_signals": {"score": signal_data.get("total_signal_score", 0),
+                              "strongest": signal_data.get("strongest_signal", {})},
+            "verification": {"trust_score": verify_data.get("trust_score", 0),
+                            "red_flags": verify_data.get("red_flags", [])},
+            "elapsed_sec": round(elapsed, 1),
         }
         print(json.dumps(output, ensure_ascii=False, indent=2))
     else:
-        # PDF report
-        if args.report:
-            pdf_path = args.report
-        else:
-            desktop = os.path.join(os.path.expanduser("~"), "Desktop")
-            safe_name = company.replace("/", "-").replace("\\", "-").replace(":", "-")[:80]
-            pdf_path = os.path.join(desktop, f"{safe_name}_BG_Report.pdf")
-
-        generate_report(company, country_full, industry, search_data, scrape_data, score_data, pdf_path)
-        print(f"Report saved: {pdf_path}")
-        print(f"   Grade: {score_data['grade']} ({score_data['total_score']}/100)")
-        print(f"   {score_data['recommendation'][:100]}...")
+        desktop = os.path.join(os.path.expanduser("~"), "Desktop")
+        safe_name = company.replace("/", "-").replace("\\", "-").replace(":", "-")[:80]
+        pdf_path = args.report or os.path.join(desktop, f"{safe_name}_BG_Report.pdf")
+        generate_report(company, country_full, industry, search_data,
+                       scrape_data, score_data, pdf_path,
+                       redflag_data=redflag_data, signal_data=signal_data,
+                       verify_data=verify_data)
+        print(f"Report: {pdf_path}")
+        print(f"Grade: {score_data['grade']} ({score_data['total_score']}/100) | "
+              f"Risk: {score_data['risk_tier']} | Time: {elapsed:.1f}s")
+        if redflag_data.get("flags"):
+            print(f"Red Flags: {len(redflag_data['flags'])} ({redflag_data['risk_level']} risk)")
+        if signal_data.get("total_signal_score", 0) > 0:
+            print(f"Buying Signals: +{signal_data['total_signal_score']}")
+        print(f"Payment: {score_data['payment_recommendation']['en']}")
 
 
 if __name__ == "__main__":
