@@ -82,6 +82,78 @@ def _table(data, col_widths, header=True):
     return t
 
 
+def generate_analysis(company, country, industry, grade, score, risk_tier, insights, redflags, signals):
+    """Generate comprehensive text analysis based on scoring results."""
+    lines = []
+
+    # Overall grade assessment
+    grade_map = {
+        'S': f'{company} 是S级超级客户 — 大型机构/品牌，决策者直达，设备完善，值得全力开发。',
+        'A': f'{company} 是A级优先客户 — 有明确3D打印需求和决策链。建议定制开发信，24h内双线推进。',
+        'B': f'{company} 是B级潜力客户 — 有一定信号但信息不全。用模板话术+1-2处个性化，LinkedIn先接触。',
+        'C': f'{company} 是C级低优先级 — 信号有限或类型不匹配。批量加不写note，有新信号再复查。',
+        'D': f'{company} 是D级跳过 — 非目标类型/网站挂了/诈骗风险。不建议投入时间。',
+    }
+    lines.append(grade_map.get(grade, grade_map['D']))
+
+    # Key findings
+    if insights:
+        lines.append('')
+        lines.append('关键发现：')
+        for ins in insights[:8]:
+            lines.append(f'  {ins}')
+
+    # Risk assessment
+    if redflags:
+        flags_list = redflags.get('flags', [])
+        if flags_list:
+            lines.append('')
+            lines.append(f'风险提示（{len(flags_list)}项预警）：')
+            for f in flags_list:
+                lines.append(f'  [{f["severity"]}] {f["label_en"]}')
+
+    # Industry strategy tip
+    tips = {
+        'dental': '牙科市场建议：主推D01/D01S模型树脂（92D硬度/0.51%吸水率）+ GM01牙龈树脂（国内唯一）。强调对比欧洲品牌便宜30-50%，寄样品附参数设置指南。注意区分Dental Lab（目标客户）和Dental Clinic（非目标）。',
+        'bjd': 'BJD市场建议：主推TH-BJD（全球唯一BJD专用树脂）。强调80D柔韧、不黄变、4色可选。在Instagram #bjdartist和Den of Angels论坛做口碑营销。对比ELEGOO Standard树脂脆性缺陷。',
+        'designer_toys': '潮玩市场建议：主推CL-TH 9色彩色坚韧树脂（全球唯一）。强调免上色=节省30%时间，82-85D不崩边。获取Kickstarter成功项目设计师名单定向开发。寄多色样品套装展示效果。',
+        'manufacturing': '制造业市场建议：主推TOUGH74 V2（34%伸长率）/ M58（22-42J/m冲击）/ K+（25.7%伸长率+0.30%低吸水）。强调ASTM全数据公开，比竞品参数透明。',
+        'general': '建议先确认客户具体应用场景（牙科/BJD/工程/潮玩），再针对性推荐产品线。',
+    }
+    lines.append('')
+    lines.append(tips.get(industry, tips['general']))
+
+    # Payment strategy
+    payment_map = {
+        'S': '付款策略：可开OA/LC灵活条件。免费样品+优先寄送。',
+        'A': '付款策略：OA/LC灵活条件。免费样品寄送。',
+        'B': '付款策略：50%预付+50%发货前。样品对方付运费。',
+        'C': '付款策略：100%前TT。样品只发付费。',
+        'D': '付款策略：拒绝赊销。不发样品。',
+    }
+    lines.append('')
+    lines.append(payment_map.get(grade, payment_map['D']))
+
+    # Next steps
+    lines.append('')
+    lines.append('下一步行动：')
+    if grade in ('S', 'A'):
+        lines.append('  1. LinkedIn发定制note + 24h内跟邮件')
+        lines.append('  2. 附产品册PDF + 样品offer')
+        lines.append('  3. 记录到CRM，设7天跟进提醒')
+    elif grade == 'B':
+        lines.append('  1. LinkedIn发模板note（稍改1-2处）')
+        lines.append('  2. 5天无回复再发邮件')
+        lines.append('  3. 记录到CRM')
+    elif grade == 'C':
+        lines.append('  1. 批量加不写note')
+        lines.append('  2. 有新信号再复查')
+    else:
+        lines.append('  1. 跳过，不投入时间')
+
+    return '\n'.join(lines)
+
+
 def generate_report(company, country, industry, search_data, scrape_data, score_data,
                     output_path, redflag_data=None, signal_data=None, verify_data=None):
     """Generate full v0.2 bilingual PDF report."""
@@ -243,6 +315,21 @@ def generate_report(company, country, industry, search_data, scrape_data, score_
     S.append(_p('Recommendation / 行动建议', h3))
     S.append(_p(score_data.get("recommendation", ""), body))
     S.append(Spacer(1, 8))
+
+    # ═══ ANALYSIS & RECOMMENDATIONS (NEW) ═══
+    S.append(_p('Analysis & Recommendations / 分析建议', h2))
+    analysis_text = generate_analysis(company, country, industry, grade, score_data.get('total_score', 0),
+                                     risk_tier, score_data.get('insights', []), redflag_data, signal_data)
+    for line in analysis_text.split('\n'):
+        if line.startswith('  ') and not line.startswith('   '):
+            S.append(_p(line.strip(), body))
+        elif line.startswith('   '):
+            S.append(_p(line.strip(), small))
+        elif line.strip():
+            S.append(_p(line.strip(), body if not line.startswith('关键') and not line.startswith('风险') and not line.startswith('下一步') else h3))
+        else:
+            S.append(Spacer(1, 4))
+    S.append(Spacer(1, 10))
 
     # ═══ OUTREACH TEMPLATES ═══
     from .templates import get_all_templates_for_profile
