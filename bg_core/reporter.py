@@ -51,9 +51,11 @@ tcb = ParagraphStyle('tcb', fontName=F, fontSize=8, leading=13)
 tch = ParagraphStyle('tch', fontName=F, fontSize=8, leading=13, textColor=white)
 warn = _s('warn', fontSize=8, leading=13, backColor=RED_BG, leftIndent=6)
 ok_style = _s('ok', fontSize=8, leading=13, backColor=GREEN_BG, leftIndent=6)
+grade_s = ParagraphStyle('gS', fontName=F, fontSize=24, leading=32, textColor=HexColor('#DAA520'))
 grade_a = ParagraphStyle('gA', fontName=F, fontSize=24, leading=32, textColor=GREEN)
-grade_b = ParagraphStyle('gB', fontName=F, fontSize=24, leading=32, textColor=AMBER)
-grade_c = ParagraphStyle('gC', fontName=F, fontSize=24, leading=32, textColor=RED)
+grade_b = ParagraphStyle('gB', fontName=F, fontSize=24, leading=32, textColor=HexColor('#0c5460'))
+grade_c = ParagraphStyle('gC', fontName=F, fontSize=24, leading=32, textColor=AMBER)
+grade_d = ParagraphStyle('gD', fontName=F, fontSize=24, leading=32, textColor=RED)
 
 
 def _p(text, style=None):
@@ -106,9 +108,15 @@ def generate_report(company, country, industry, search_data, scrape_data, score_
     grade = score_data.get("grade", "C")
     total = score_data.get("total_score", 0)
     risk_tier = score_data.get("risk_tier", "C")
-    gs = {"A": grade_a, "B": grade_b, "C": grade_c}[grade]
-    gl = {"A": "A — High Priority / 高优先级", "B": "B — Worth It / 值得开发", "C": "C — Low Priority / 低优先级"}[grade]
-    rl = {"A": "Low Risk / 低风险", "B": "Medium Risk / 中风险", "C": "High Risk / 高风险"}[risk_tier]
+    gs_map = {"S": grade_s, "A": grade_a, "B": grade_b, "C": grade_c, "D": grade_d}
+    gl_map = {"S": "S — Superior / 超级客户", "A": "A — Priority / 优先开发",
+              "B": "B — Worth It / 值得开发", "C": "C — Low Priority / 低优先级",
+              "D": "D — Skip / 跳过"}
+    rl_map = {"A": "Low Risk / 低风险", "B": "Medium Risk / 中风险",
+              "C": "High Risk / 高风险", "D": "Critical Risk / 严重风险"}
+    gs = gs_map.get(grade, grade_d)
+    gl = gl_map.get(grade, gl_map["D"])
+    rl = rl_map.get(risk_tier, rl_map["D"])
 
     grade_box = Table([
         [Paragraph(f'<b>{grade}</b>', gs),

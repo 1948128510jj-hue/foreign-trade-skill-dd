@@ -36,14 +36,48 @@ class ProspectScorer:
         "manufacturing": 2, "general": 0, "unknown": 0,
     }
 
-    # Risk tier → payment terms
-    RISK_TIERS = {
-        "A": {"max_score": 100, "payment_en": "OA/LC — flexible payment terms",
-              "payment_cn": "OA/LC — 可开放灵活付款条件", "sample": "Free sample"},
-        "B": {"max_score": 69, "payment_en": "50% advance + 50% before shipment",
-              "payment_cn": "50%预付 + 50%发货前", "sample": "Customer pays shipping"},
-        "C": {"max_score": 0, "payment_en": "100% T/T in advance",
-              "payment_cn": "100%前T/T", "sample": "Decline or paid sample"},
+    # 5-tier grading → payment terms
+    GRADE_TIERS = {
+        "S": {"min_score": 85, "label_en": "S — Superior / 超级客户",
+              "label_cn": "S级 超级客户",
+              "payment_en": "OA/LC open terms — flexible payment",
+              "payment_cn": "OA/LC开放条件 — 灵活付款",
+              "sample": "Free sample + priority shipping",
+              "action_en": "Assign to senior sales immediately. Custom outreach with full product line.",
+              "action_cn": "立即派资深销售。定制开发信，推全产品线。",
+              "color": "#DAA520"},
+        "A": {"min_score": 70, "label_en": "A — Priority / 优先开发",
+              "label_cn": "A级 优先开发",
+              "payment_en": "OA/LC — flexible payment terms",
+              "payment_cn": "OA/LC — 可开放灵活付款条件",
+              "sample": "Free sample",
+              "action_en": "Customize outreach within 24h. LinkedIn + Email dual channel.",
+              "action_cn": "24h内定制开发信。LinkedIn+Email双线推进。",
+              "color": "#155724"},
+        "B": {"min_score": 50, "label_en": "B — Worth It / 值得开发",
+              "label_cn": "B级 值得开发",
+              "payment_en": "50% advance + 50% before shipment",
+              "payment_cn": "50%预付 + 50%发货前",
+              "sample": "Customer pays shipping",
+              "action_en": "Template + 1-2 personal touches. LinkedIn first, email after 5d.",
+              "action_cn": "模板话术稍改。先LinkedIn接触，5天后无回复再邮件。",
+              "color": "#0c5460"},
+        "C": {"min_score": 30, "label_en": "C — Low Priority / 低优先级",
+              "label_cn": "C级 低优先级",
+              "payment_en": "100% T/T in advance",
+              "payment_cn": "100%前T/T",
+              "sample": "Paid sample only",
+              "action_en": "Batch-add without note. Revisit if new signals surface.",
+              "action_cn": "批量加不写note。有新信号再复查。",
+              "color": "#856404"},
+        "D": {"min_score": 0, "label_en": "D — Skip / 跳过",
+              "label_cn": "D级 跳过",
+              "payment_en": "Decline — do not extend credit",
+              "payment_cn": "拒绝 — 不提供信用条件",
+              "sample": "Decline",
+              "action_en": "Skip. Wrong type, dead site, or scam signals.",
+              "action_cn": "跳过。非目标类型/网站挂了/诈骗信号。",
+              "color": "#721c24"},
     }
 
     def __init__(self, search_data, scrape_data, extra_info=None,
@@ -90,13 +124,17 @@ class ProspectScorer:
         self.total = sum(self.scores.values())
         self.total = max(0, min(100, self.total))
 
-        # 7. Grade
-        if self.total >= 70:
+        # 7. Grade (5-tier: S/A/B/C/D)
+        if self.total >= 85:
+            self.grade = "S"
+        elif self.total >= 70:
             self.grade = "A"
         elif self.total >= 50:
             self.grade = "B"
-        else:
+        elif self.total >= 30:
             self.grade = "C"
+        else:
+            self.grade = "D"
 
         # 8. Risk tier (inverse — red flags raise risk, signals lower it)
         total_redflag_weight = self.redflags.get("total_weight", 0)
@@ -104,13 +142,15 @@ class ProspectScorer:
         risk_score = total_redflag_weight - total_signal_score
 
         if risk_score >= 30:
+            risk_tier = "D"
+        elif risk_score >= 20:
             risk_tier = "C"
-        elif risk_score >= 15:
+        elif risk_score >= 10:
             risk_tier = "B"
         else:
             risk_tier = "A"
 
-        tier_info = self.RISK_TIERS[risk_tier]
+        tier_info = self.GRADE_TIERS.get(self.grade, self.GRADE_TIERS["D"])
 
         return {
             "total_score": self.total,
@@ -302,17 +342,10 @@ class ProspectScorer:
 
     def _recommend(self):
         company = self.search.get("company", "this company")
+        tier = self.GRADE_TIERS.get(self.grade, self.GRADE_TIERS["D"])
         rf_level = self.redflags.get("risk_level", "low")
 
-        if self.grade == "A":
-            base = (f"PRIORITY / 优先联系: {company} is high-value. "
-                    "Customize outreach with specific findings. LinkedIn note + email within 24h.")
-        elif self.grade == "B":
-            base = (f"WORTH IT / 值得开发: {company} has potential. "
-                    "Template message with 1-2 personal touches. LinkedIn first, email after 5d.")
-        else:
-            base = (f"LOW PRIORITY / 低优先级: {company} has limited signals. "
-                    "Batch-add without note, or skip. Revisit later.")
+        base = f"{tier['label_en']}: {company}. {tier['action_en']}"
 
         if rf_level in ("critical", "high"):
             base += f" RISK ALERT: {rf_level.upper()} risk — verify thoroughly before any commitment."
